@@ -73,7 +73,11 @@ DEFAULT_PROMPT_BASE = """<persona>
 {{ device.entity_id }} '{{ device.name }}' = {{ device.state }};{{ device.attributes | join(";") }}
 {%- endfor %}
 {%- endfor %}
-<current_date>"""
+<current_date>
+{% if llm_api_instructions %}
+<llm_api>:
+{{ llm_api_instructions }}
+{% endif %}"""
 DEFAULT_PROMPT_BASE_LEGACY = """<persona>
 <devices>:
 {{ formatted_devices }}
@@ -176,7 +180,10 @@ DEFAULT_LLAMACPP_ENABLE_FLASH_ATTENTION = False
 CONF_GBNF_GRAMMAR = "gbnf_grammar_text"
 DEFAULT_GBNF_GRAMMAR = ""
 CONF_USE_IN_CONTEXT_LEARNING_EXAMPLES = "in_context_examples"
-DEFAULT_USE_IN_CONTEXT_LEARNING_EXAMPLES = True
+# Modern models with native tool calling do not need format demonstrations in the prompt, so the
+# examples stay opt-in. Backends whose tool calls are produced by this integration's own text formats
+# enable them in their option_overrides instead.
+DEFAULT_USE_IN_CONTEXT_LEARNING_EXAMPLES = False
 CONF_IN_CONTEXT_EXAMPLES_FILE = "in_context_examples_file"
 DEFAULT_IN_CONTEXT_EXAMPLES_FILE = "in_context_examples.csv"
 CONF_NUM_IN_CONTEXT_EXAMPLES = "num_in_context_examples"
@@ -315,11 +322,15 @@ def option_overrides(backend_type: str) -> dict[str, Any]:
             CONF_PROMPT: DEFAULT_PROMPT_BASE + ICL_EXTRAS + NO_SYSTEM_PROMPT_EXTRAS,
             # no prompt formats with tool calling support, so just use legacy tool calling
             CONF_ENABLE_LEGACY_TOOL_CALLING: True,
+            # legacy tool calling has no chat template support, so the examples teach the format
+            CONF_USE_IN_CONTEXT_LEARNING_EXAMPLES: True,
         },
         "mixtral": {
             CONF_PROMPT: DEFAULT_PROMPT_BASE + ICL_EXTRAS + NO_SYSTEM_PROMPT_EXTRAS,
             # no prompt formats with tool calling support, so just use legacy tool calling
             CONF_ENABLE_LEGACY_TOOL_CALLING: True,
+            # legacy tool calling has no chat template support, so the examples teach the format
+            CONF_USE_IN_CONTEXT_LEARNING_EXAMPLES: True,
         },
         "llama-3": {
             CONF_PROMPT: DEFAULT_PROMPT_BASE + ICL_EXTRAS,
