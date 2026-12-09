@@ -22,6 +22,7 @@ Home Assistant integration `llama_conversation` plus synthetic data, training, a
 
 ## Testing
 
+- Use Python 3.14 explicitly for development tasks (venvs, pip, running pytest); it is the Python version Home Assistant currently uses, and newer Home Assistant releases use 3.14-only syntax that older interpreters cannot parse. The project's pinned dev dependencies may also need `--ignore-requires-python` when the interpreter is newer than what the package metadata declares.
 - Install development dependencies with `pip install -r custom_components/requirements-dev.txt`; run `pytest tests/` or a focused file under `tests/llama_conversation/`.
 - Tests use pytest, pytest-asyncio (`asyncio_mode = auto`), and the official pytest-homeassistant package, pinned alongside Home Assistant (must keep in sync). Mock backend generation (`_generate()` / `_generate_stream()`); do not make live LLM requests.
 - `tests/conftest.py` installs compatibility shims for newer Home Assistant versions before collection; preserve older-HA compatibility when adjusting dependencies or schema conversion. Prefer existing dependencies over adding unnecessary dev-only packages.

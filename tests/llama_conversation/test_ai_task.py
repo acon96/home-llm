@@ -53,7 +53,7 @@ class DummyClient:
         self.results = list(results)
         self.seen_conversations: list[list[conversation.Content]] = []
 
-    def _generate_system_prompt(self, prompt_template, llm_api, entity_options):
+    def _generate_system_prompt(self, prompt_template, llm_api, entity_options, unauthorized_apis=None):
         return prompt_template
 
     def _supports_vision(self, _options):  # pragma: no cover - not needed for tests

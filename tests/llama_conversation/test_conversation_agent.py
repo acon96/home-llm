@@ -22,7 +22,8 @@ from homeassistant.components.conversation import (
 from homeassistant.components.conversation.chat_log import DATA_CHAT_LOGS
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import CONF_LLM_HASS_API, MATCH_ALL
-from homeassistant.core import HomeAssistant
+from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import TemplateError
 from homeassistant.helpers import intent, llm, template
 
@@ -64,8 +65,8 @@ class RecordingTool(llm.Tool):
 class StubAPI(llm.API):
     """Minimal LLM API the agent can resolve by id."""
 
-    def __init__(self, hass: HomeAssistant, tools: list[llm.Tool] | None = None) -> None:
-        super().__init__(hass=hass, id=API_ID, name="Stub API")
+    def __init__(self, hass: HomeAssistant, tools: list[llm.Tool] | None = None, api_id: str = API_ID, name: str = "Stub API", requires_admin: bool = False) -> None:
+        super().__init__(hass=hass, id=api_id, name=name, requires_admin=requires_admin)
         self.tools = list(tools or [])
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
@@ -88,11 +89,15 @@ class ScriptedClient:
         self.prompt_calls: list[tuple[str, llm.APIInstance | None]] = []
         self.seen_conversations: list[list[conversation.Content]] = []
 
-    def _generate_system_prompt(self, prompt_template, llm_api, entity_options):
+    def _generate_system_prompt(self, prompt_template, llm_api, entity_options, unauthorized_apis=None):
         """Render the prompt the way the real client does, so template variables are exercised."""
-        self.prompt_calls.append((prompt_template, llm_api))
+        instructions = llm_api.api_prompt if llm_api else ""
+        if unauthorized_apis:
+            note = "Note: The following LLM APIs are not available to the current user because they require administrator access: " + ", ".join(api.name for api in unauthorized_apis) + "."
+            instructions = f"{instructions}\n\n{note}" if instructions else note
+        self.prompt_calls.append((prompt_template, llm_api, unauthorized_apis or []))
         return template.Template(prompt_template, self.hass).async_render(
-            {"llm_api_instructions": llm_api.api_prompt if llm_api else ""},
+            {"llm_api_instructions": instructions},
             parse_result=False,
         )
 
@@ -200,6 +205,19 @@ def register_api(hass: HomeAssistant, tools: list[llm.Tool] | None = None) -> St
     api = StubAPI(hass, tools)
     llm.async_register_api(hass, api)
     return api
+
+
+def register_api_with(hass: HomeAssistant, **kwargs: Any) -> StubAPI:
+    """Register a stub LLM API with non-default settings, such as requires_admin."""
+    api = StubAPI(hass, **kwargs)
+    llm.async_register_api(hass, api)
+    return api
+
+
+async def make_user(hass: HomeAssistant, is_admin: bool) -> Any:
+    """Create a real Home Assistant user so the API permission checks can find it."""
+    group_ids = [GROUP_ID_ADMIN] if is_admin else None
+    return await hass.auth.async_create_user(f"test-user-{is_admin}", group_ids=group_ids)
 
 
 def get_log(hass: HomeAssistant) -> conversation.ChatLog:
@@ -455,7 +473,7 @@ async def test_home_assistant_only_adds_its_own_date_time_prompt_when_uncovered(
 @pytest.mark.asyncio
 async def test_prompt_template_error(hass: HomeAssistant):
     class ExplodingClient(ScriptedClient):
-        def _generate_system_prompt(self, prompt_template, llm_api, entity_options):
+        def _generate_system_prompt(self, prompt_template, llm_api, entity_options, unauthorized_apis=None):
             raise TemplateError("bad template")
 
     agent = make_agent(hass, ExplodingClient(hass))
@@ -492,6 +510,78 @@ async def test_unknown_llm_api_error(hass: HomeAssistant):
     payload = result.response.as_dict()
     assert payload["data"]["code"] == intent.IntentResponseErrorCode.UNKNOWN.value
     assert payload["speech"]["plain"]["speech"].startswith("Error preparing LLM API")
+
+
+@pytest.mark.asyncio
+async def test_admin_only_api_is_dropped_for_a_non_admin_user(hass: HomeAssistant):
+    """APIs the requesting user may not use are left out instead of failing the whole turn."""
+    register_api(hass, [RecordingTool()])
+    admin_api = register_api_with(hass, api_id="admin-api", name="Admin API", requires_admin=True, tools=[RecordingTool()])
+
+    client = ScriptedClient(hass)
+    agent = make_agent(hass, client, {CONF_LLM_HASS_API: [API_ID, "admin-api"], CONF_PROMPT: CLIENT_PROMPT + " {{ llm_api_instructions }}"})
+    result = await agent.async_process(make_user_input("u1"))
+
+    assert result.response.error_code is None
+    log = get_log(hass)
+    # the allowed API still resolves, the admin-only one is gone
+    assert log.llm_api is not None
+    assert [tool.name for tool in log.llm_api.tools] == ["test_tool"]
+    # the prompt tells the model what was left out and why, wherever the template places it
+    assert "Admin API" in log.content[0].content
+    assert "not available to the current user" in log.content[0].content
+    assert client.prompt_calls[0][2] == [admin_api]
+
+
+@pytest.mark.asyncio
+async def test_all_apis_require_admin_errors_for_a_non_admin_user(hass: HomeAssistant):
+    register_api_with(hass, api_id="admin-api", name="Admin API", requires_admin=True)
+
+    agent = make_agent(hass, ScriptedClient(hass), {CONF_LLM_HASS_API: ["admin-api"]})
+    result = await agent.async_process(make_user_input())
+
+    payload = result.response.as_dict()
+    assert payload["data"]["code"] == intent.IntentResponseErrorCode.UNKNOWN.value
+    assert "Admin API" in payload["speech"]["plain"]["speech"]
+
+
+@pytest.mark.asyncio
+async def test_admin_user_can_use_admin_only_api(hass: HomeAssistant):
+    register_api_with(hass, api_id="admin-api", name="Admin API", requires_admin=True)
+
+    admin_user = await make_user(hass, is_admin=True)
+    client = ScriptedClient(hass)
+    agent = make_agent(hass, client, {CONF_LLM_HASS_API: ["admin-api"], CONF_PROMPT: CLIENT_PROMPT + " {{ llm_api_instructions }}"})
+    result = await agent.async_process(make_user_input("u1", context=Context(user_id=admin_user.id)))
+
+    assert result.response.error_code is None
+    assert get_log(hass).llm_api is not None
+    # no omission note for a user who is allowed to use everything
+    assert "not available to the current user" not in get_log(hass).content[0].content
+
+
+@pytest.mark.asyncio
+async def test_restored_apis_are_rendered_again_mid_conversation(hass: HomeAssistant):
+    """The prompt cache includes the omitted API set, so regaining access re-renders the prompt."""
+    register_api(hass, [RecordingTool()])
+    register_api_with(hass, api_id="admin-api", name="Admin API", requires_admin=True)
+
+    admin_user = await make_user(hass, is_admin=True)
+    client = ScriptedClient(hass, replies=[
+        [{"role": "assistant", "content": "a1"}],
+        [{"role": "assistant", "content": "a2"}],
+    ])
+    agent = make_agent(hass, client, {CONF_LLM_HASS_API: [API_ID, "admin-api"], CONF_PROMPT: CLIENT_PROMPT + " {{ llm_api_instructions }}"})
+
+    await agent.async_process(make_user_input("u1"))
+    assert "not available to the current user" in get_log(hass).content[0].content
+    assert len(client.prompt_calls) == 1
+
+    # the same conversation continues, now as an admin
+    result = await agent.async_process(make_user_input("u2", context=Context(user_id=admin_user.id)))
+    assert result.response.error_code is None
+    assert "not available to the current user" not in get_log(hass).content[0].content
+    assert len(client.prompt_calls) == 2
 
 
 @pytest.mark.asyncio

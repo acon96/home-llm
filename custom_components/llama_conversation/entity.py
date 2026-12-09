@@ -585,7 +585,7 @@ class LocalLLMClient:
 
         return examples
 
-    def _generate_system_prompt(self, prompt_template: str, llm_api: llm.APIInstance | None, entity_options: Dict[str, Any],) -> str:
+    def _generate_system_prompt(self, prompt_template: str, llm_api: llm.APIInstance | None, entity_options: Dict[str, Any], unauthorized_apis: Sequence[llm.API] | None = None) -> str:
         """Generate the system prompt with current entity states"""
         entities_to_expose = self._async_get_exposed_entities()
 
@@ -666,6 +666,14 @@ class LocalLLMClient:
             # under the user's control, so they only appear where the template asks for them.
             "llm_api_instructions": llm_api.api_prompt if llm_api else "",
         }
+
+        # APIs the current user is not allowed to use were dropped from the instance before it got here.
+        # The note rides along with the API instructions so the prompt template decides where it shows up,
+        # and the model learns that the missing tools exist but are off limits instead of just not seeing them.
+        if unauthorized_apis:
+            omitted_names = ", ".join(api.name for api in unauthorized_apis)
+            note = f"Note: The following LLM APIs are not available to the current user because they require administrator access: {omitted_names}."
+            render_variables["llm_api_instructions"] = f"{render_variables['llm_api_instructions']}\n\n{note}" if render_variables["llm_api_instructions"] else note
 
         if llm_api:
             tools = []

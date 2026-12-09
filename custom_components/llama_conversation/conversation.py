@@ -10,7 +10,7 @@ from homeassistant.components.conversation.models import AbstractConversationAge
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.const import CONF_LLM_HASS_API, MATCH_ALL
-from homeassistant.exceptions import TemplateError, HomeAssistantError
+from homeassistant.exceptions import TemplateError, HomeAssistantError, Unauthorized
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -125,16 +125,17 @@ class LocalLLMAgent(ConversationEntity, AbstractConversationAgent, LocalLLMEntit
         # Resolve the API here (rather than letting the chat log do it) because the tool list is rendered
         # into the prompt template. PreparedLLMAPI makes sure it is only resolved once per turn.
         llm_api: llm.APIInstance | None = None
+        unauthorized_apis: List[llm.API] = []
         api_id = options.get(CONF_LLM_HASS_API)
         if api_id:
             try:
-                llm_api = await llm.async_get_api(self.hass, api_id, llm_context)
+                llm_api, unauthorized_apis = await self._async_get_authorized_llm_api(api_id, llm_context)
             except HomeAssistantError as err:
                 _LOGGER.error("Error getting LLM API %s: %s", api_id, err)
                 return self._error_result(user_input, chat_log, intent.IntentResponseErrorCode.UNKNOWN, f"Error preparing LLM API: {err}")
 
         try:
-            system_prompt = self._get_system_prompt(chat_log, llm_api, options)
+            system_prompt = self._get_system_prompt(chat_log, llm_api, options, unauthorized_apis)
         except TemplateError as err:
             _LOGGER.error("Error rendering prompt: %s", err)
             return self._error_result(user_input, chat_log, intent.IntentResponseErrorCode.UNKNOWN, f"Sorry, I had a problem with my template: {err}")
@@ -195,11 +196,49 @@ class LocalLLMAgent(ConversationEntity, AbstractConversationAgent, LocalLLMEntit
 
         return self._build_result(user_input, chat_log, options)
 
+    async def _async_get_authorized_llm_api(self, api_id: str | List[str], llm_context: llm.LLMContext) -> Tuple[llm.APIInstance | None, List[llm.API]]:
+        """Resolve the configured LLM APIs, leaving out the ones this user may not use.
+
+        Home Assistant refuses to build an API instance as soon as one of the configured APIs requires
+        an administrator and the requesting user is not one, and it raises Unauthorized for the merged
+        API as a whole. To keep the conversation working, the admin-only APIs are dropped here and the
+        remaining ones are resolved normally. The omitted APIs are returned as well so the system prompt
+        can tell the model why some of the configured tools are missing.
+        """
+        api_ids = [api_id] if isinstance(api_id, str) else list(api_id)
+        try:
+            return await llm.async_get_api(self.hass, api_ids, llm_context), []
+        except Unauthorized as err:
+            # only the admin requirement raises Unauthorized, so keep it around for the defensive case
+            # below where none of the configured APIs claim to require an administrator
+            unauthorized_error = err
+
+        registered = {api.id: api for api in llm.async_get_apis(self.hass)}
+        unauthorized_apis: List[llm.API] = []
+        allowed_ids: List[str] = []
+        for key in api_ids:
+            api = registered.get(key)
+            if api is not None and getattr(api, "requires_admin", False):
+                unauthorized_apis.append(api)
+            else:
+                allowed_ids.append(key)
+
+        if not unauthorized_apis:
+            raise unauthorized_error
+
+        _LOGGER.warning("Omitting LLM APIs that require administrator access for a non-admin user: %s", ", ".join(api.name for api in unauthorized_apis))
+
+        if not allowed_ids:
+            raise HomeAssistantError(f"The current user does not have access to the configured LLM APIs: {', '.join(api.name for api in unauthorized_apis)}")
+
+        return await llm.async_get_api(self.hass, allowed_ids, llm_context), unauthorized_apis
+
     def _get_system_prompt(
         self,
         chat_log: conversation.ChatLog,
         llm_api: llm.APIInstance | None,
         options: Dict[str, Any],
+        unauthorized_apis: List[llm.API] | None = None,
     ) -> str:
         """Render the system prompt for a conversation, or reuse the one it was started with.
 
@@ -207,19 +246,21 @@ class LocalLLMAgent(ConversationEntity, AbstractConversationAgent, LocalLLMEntit
         which is what lets a backend reuse its key/value cache instead of processing the device list
         again. The exposed states therefore age for the life of the conversation, and the model is
         expected to act on what its tools report rather than on what the prompt once said. A conversation
-        whose prompt template changed underneath it is rendered again.
+        whose prompt template changed underneath it is rendered again. The omitted API set is part of
+        the cache too, so a turn that drops or restores admin-only APIs is rendered from scratch.
         """
         raw_prompt = options.get(CONF_PROMPT, DEFAULT_PROMPT)
+        omitted_api_ids = tuple(api.id for api in unauthorized_apis or [])
         cache_key = chat_log.conversation_id or ""
 
         cached = self._system_prompts.get(cache_key)
-        if cached is not None and cached[0] == raw_prompt:
+        if cached is not None and cached[0] == raw_prompt and cached[1] == omitted_api_ids:
             self._system_prompts.move_to_end(cache_key)
-            return cached[1]
+            return cached[2]
 
-        prompt = self.client._generate_system_prompt(raw_prompt, llm_api, options)
+        prompt = self.client._generate_system_prompt(raw_prompt, llm_api, options, list(unauthorized_apis or []))
 
-        self._system_prompts[cache_key] = (raw_prompt, prompt)
+        self._system_prompts[cache_key] = (raw_prompt, omitted_api_ids, prompt)
         while len(self._system_prompts) > MAX_CACHED_SYSTEM_PROMPTS:
             self._system_prompts.popitem(last=False)
 

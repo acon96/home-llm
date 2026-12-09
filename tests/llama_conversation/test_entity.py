@@ -165,3 +165,24 @@ async def test_generate_system_prompt_renders(monkeypatch, client, hass):
 
     assert isinstance(rendered, str)
     assert "light.kitchen" in rendered
+
+
+@pytest.mark.asyncio
+async def test_generate_system_prompt_lists_unauthorized_apis(client, hass):
+    """Omitted APIs are folded into the llm_api_instructions variable, where the template places them."""
+    class UnauthorizedAPI:
+        name = "Admin API"
+
+    rendered = client._generate_system_prompt(
+        "SYSTEM PROMPT {{ llm_api_instructions }}",
+        llm_api=None,
+        entity_options={},
+        unauthorized_apis=[UnauthorizedAPI()],
+    )
+    if inspect.iscoroutine(rendered):
+        rendered = await rendered
+
+    assert rendered.startswith("SYSTEM PROMPT")
+    assert "Admin API" in rendered
+    assert "not available to the current user" in rendered
+    assert "administrator access" in rendered
