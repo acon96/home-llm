@@ -87,6 +87,7 @@
                     "data": {
                         "max_new_tokens": "Maximaal aantal tokens in het antwoord",
                         "llm_hass_api": "Geselecteerde LLM-API('s)",
+                        "disable_tool_name_prefixes": "Toolnaamprefixen uitschakelen",
                         "prompt": "Systeemprompt",
                         "request_timeout": "Time-out voor externe verzoeken (seconden)",
                         "enable_streaming": "Streaming inschakelen",
@@ -165,6 +166,7 @@
                     "data": {
                         "max_new_tokens": "Maximaal aantal tokens in het antwoord",
                         "llm_hass_api": "Geselecteerde LLM-API('s)",
+                        "disable_tool_name_prefixes": "Toolnaamprefixen uitschakelen",
                         "prompt": "Systeemprompt",
                         "request_timeout": "Time-out voor externe verzoeken (seconden)",
                         "enable_streaming": "Streaming inschakelen",

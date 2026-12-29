@@ -12,6 +12,7 @@ import multiprocessing
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -359,6 +360,47 @@ async def test_validate_llama_cpp_python_installation_config_dir_not_on_sys_path
     finally:
         if REPO_ROOT not in sys.path:
             sys.path.insert(0, REPO_ROOT)
+
+class _PrefixTool(llm.Tool):
+    def __init__(self, name: str, result: str) -> None:
+        self.name = name
+        self.result = result
+        self.calls: list[llm.ToolInput] = []
+
+    async def async_call(self, hass, tool_input, llm_context):
+        self.calls.append(tool_input)
+        return llm.ToolResult(data={"result": self.result})
+
+
+def _prefix_instance(hass, tools: list[llm.Tool]) -> llm.APIInstance:
+    return llm.APIInstance(
+        api=SimpleNamespace(hass=hass, id="test", name="Test"),
+        api_prompt="Call intent__HassTurnOn and other__HassGetState",
+        llm_context=None,
+        tools=tools,
+    )
+
+
+@pytest.mark.asyncio
+async def test_strip_tool_name_prefixes_keeps_first_duplicate_and_logs(hass, caplog):
+    first = _PrefixTool("intent__HassTurnOn", "first")
+    second = _PrefixTool("other__HassTurnOn", "second")
+    other = _PrefixTool("other__HassGetState", "other")
+    instance = _prefix_instance(hass, [first, second, other])
+
+    normalized = utils.strip_tool_name_prefixes(instance)
+
+    assert [tool.name for tool in normalized.tools] == ["HassTurnOn", "HassGetState"]
+    assert normalized.api_prompt == "Call HassTurnOn and HassGetState"
+    assert "duplicate tools were removed" in caplog.text
+    assert "other__HassTurnOn" in caplog.text
+
+    result = await normalized.async_call_tool(llm.ToolInput("HassTurnOn", {}))
+
+    assert result.data == {"result": "first"}
+    assert first.calls[0].tool_name == "intent__HassTurnOn"
+    assert second.calls == []
+
 
 def test_get_oai_formatted_messages_serializes_tool_results():
     # Home Assistant 2026.10 changed ToolResultContent.result from a plain dict to an

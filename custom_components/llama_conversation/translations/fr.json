@@ -90,6 +90,7 @@
                     "data": {
                         "max_new_tokens": "Nombre maximal de tokens dans la r\u00e9ponse",
                         "llm_hass_api": "API LLM s\u00e9lectionn\u00e9es",
+                        "disable_tool_name_prefixes": "D\u00e9sactiver les pr\u00e9fixes des noms d'outils",
                         "prompt": "Prompt syst\u00e8me",
                         "request_timeout": "D\u00e9lai des requ\u00eates distantes (secondes)",
                         "enable_streaming": "Activer les r\u00e9ponses en streaming",
@@ -163,6 +164,7 @@
                     "data": {
                         "max_new_tokens": "Nombre maximal de tokens dans la r\u00e9ponse",
                         "llm_hass_api": "API LLM s\u00e9lectionn\u00e9es",
+                        "disable_tool_name_prefixes": "D\u00e9sactiver les pr\u00e9fixes des noms d'outils",
                         "prompt": "Prompt syst\u00e8me",
                         "request_timeout": "D\u00e9lai des requ\u00eates distantes (secondes)",
                         "enable_streaming": "Activer les r\u00e9ponses en streaming",

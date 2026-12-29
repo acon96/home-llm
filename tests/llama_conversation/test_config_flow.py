@@ -30,6 +30,7 @@ from custom_components.llama_conversation.const import (
     BACKEND_TYPE_OLLAMA,
     CONF_CONTEXT_LENGTH,
     CONF_ENABLE_STREAMING,
+    CONF_DISABLE_TOOL_NAME_PREFIXES,
     CONF_EXTRA_ATTRIBUTES_TO_EXPOSE,
     CONF_EXTRA_BODY,
     CONF_EXTRA_HEADERS,
@@ -60,6 +61,7 @@ from custom_components.llama_conversation.const import (
     DEFAULT_CONTEXT_LENGTH,
     DEFAULT_GBNF_GRAMMAR,
     DEFAULT_ENABLE_STREAMING,
+    DEFAULT_DISABLE_TOOL_NAME_PREFIXES,
     DEFAULT_MAX_TOKENS,
     DEFAULT_LLAMACPP_BATCH_SIZE,
     DEFAULT_LLAMACPP_BATCH_THREAD_COUNT,
@@ -318,6 +320,7 @@ def test_schema_includes_llm_api_selector(monkeypatch, hass: HomeAssistant):
     schema = _schema(hass, BACKEND_TYPE_LLAMA_CPP)
 
     assert _get_default(schema, CONF_LLM_HASS_API) is None
+    assert _get_default(schema, CONF_DISABLE_TOOL_NAME_PREFIXES) is DEFAULT_DISABLE_TOOL_NAME_PREFIXES
     prompt_default = _get_default(schema, CONF_PROMPT)
     assert prompt_default is not None and "You are 'Al'" in prompt_default
     # the prompt format is decided by the model family, so it is not on the form

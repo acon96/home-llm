@@ -1,4 +1,5 @@
 from contextlib import suppress
+from copy import copy
 from dataclasses import replace
 from functools import partial
 import time
@@ -86,7 +87,63 @@ class PreparedLLMAPI(llm.API):
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         """Return the prepared instance without Home Assistant's prompt suffix."""
-        return replace(self.instance, api_prompt="")
+        prepared = copy(self.instance)
+        prepared.api_prompt = ""
+        return prepared
+
+
+class _UnprefixedTool(llm.Tool):
+    """Expose a tool with a different name while retaining its original call."""
+
+    def __init__(self, tool: llm.Tool, name: str) -> None:
+        self.tool = tool
+        self.name = name
+        self.title = getattr(tool, "title", None)
+        self.description = getattr(tool, "description", "")
+        self.parameters = tool.parameters
+        if hasattr(tool, "annotations"):
+            self.annotations = tool.annotations
+        self.integration = getattr(tool, "integration", None)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        return await self.tool.async_call(
+            hass,
+            replace(tool_input, tool_name=self.tool.name),
+            llm_context,
+        )
+
+
+def strip_tool_name_prefixes(instance: llm.APIInstance) -> llm.APIInstance:
+    """Remove name prefixes and keep the first tool when names collide."""
+    tools: list[llm.Tool] = []
+    seen: dict[str, str] = {}
+    duplicates: list[str] = []
+    replacements: list[tuple[str, str]] = []
+
+    for tool in instance.tools:
+        name = tool.name.split("__")[-1]
+        if name != tool.name:
+            replacements.append((tool.name, name))
+        if name in seen:
+            duplicates.append(f"{tool.name} (kept {seen[name]})")
+            continue
+        seen[name] = tool.name
+        tools.append(_UnprefixedTool(tool, name) if name != tool.name else tool)
+
+    if duplicates:
+        _LOGGER.warning(
+            "Tool name prefixes are disabled; duplicate tools were removed, keeping the first tool: %s",
+            "; ".join(duplicates),
+        )
+
+    api_prompt = instance.api_prompt
+    for prefixed, unprefixed in sorted(replacements, key=lambda item: len(item[0]), reverse=True):
+        api_prompt = api_prompt.replace(prefixed, unprefixed)
+
+    normalized = copy(instance)
+    normalized.tools = tools
+    normalized.api_prompt = api_prompt
+    return normalized
 
 
 JINJA_OPENERS = ("{{", "{%", "{#")

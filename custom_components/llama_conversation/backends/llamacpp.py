@@ -18,9 +18,11 @@ from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.helpers.event import async_track_state_change_event, async_call_later
 
-from custom_components.llama_conversation.utils import LlamaCppPythonInstallError, install_llama_cpp_python, validate_llama_cpp_python_installation, get_oai_formatted_messages, get_oai_formatted_tools
+from custom_components.llama_conversation.utils import LlamaCppPythonInstallError, install_llama_cpp_python, validate_llama_cpp_python_installation, get_oai_formatted_messages, get_oai_formatted_tools, strip_tool_name_prefixes
 from custom_components.llama_conversation.const import (
     CONF_ENABLE_LEGACY_TOOL_CALLING,
+    CONF_DISABLE_TOOL_NAME_PREFIXES,
+    DEFAULT_DISABLE_TOOL_NAME_PREFIXES,
     CONF_TOOL_RESPONSE_AS_STRING,
     CONF_INSTALLED_LLAMACPP_VERSION,
     CONF_CHAT_MODEL,
@@ -368,6 +370,8 @@ class LlamaCppClient(LocalLLMClient):
                     self.hass, entity_options[CONF_LLM_HASS_API],
                     llm_context=llm.LLMContext(DOMAIN, context=None, language=None, assistant=None, device_id=None)
                 )
+                if llm_api and entity_options.get(CONF_DISABLE_TOOL_NAME_PREFIXES, DEFAULT_DISABLE_TOOL_NAME_PREFIXES):
+                    llm_api = strip_tool_name_prefixes(llm_api)
             except HomeAssistantError:
                 _LOGGER.exception("Failed to get LLM API when caching prompt!")
                 return

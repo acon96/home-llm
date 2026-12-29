@@ -31,6 +31,7 @@ from custom_components.llama_conversation.const import (
     CONF_CHAT_MODEL,
     CONF_ENABLE_STREAMING,
     CONF_MAX_TOOL_CALL_ITERATIONS,
+    CONF_DISABLE_TOOL_NAME_PREFIXES,
     CONF_PROMPT,
     CONF_CONTEXT_LENGTH,
     CONF_MAX_TOKENS,
@@ -673,6 +674,31 @@ async def test_tool_calls_run_through_the_chat_log(hass: HomeAssistant):
     # the second generation gets to see what the tool returned
     assert isinstance(client.seen_conversations[-1][-1], ToolResultContent)
     assert log.llm_input_provided_index == 2
+
+
+@pytest.mark.asyncio
+async def test_disable_tool_name_prefixes_deduplicates_merged_tools(hass: HomeAssistant, caplog):
+    first = RecordingTool()
+    second = RecordingTool()
+    register_api_with(hass, api_id="api-one", tools=[first])
+    register_api_with(hass, api_id="api-two", tools=[second])
+    client = ScriptedClient(hass, replies=[
+        [{"role": "assistant", "tool_calls": [llm.ToolInput("test_tool", {})]}],
+        [{"role": "assistant", "content": "done"}],
+    ])
+    agent = make_agent(hass, client, {
+        CONF_LLM_HASS_API: ["api-one", "api-two"],
+        CONF_DISABLE_TOOL_NAME_PREFIXES: True,
+        CONF_MAX_TOOL_CALL_ITERATIONS: 3,
+    })
+
+    result = await agent.async_process(make_user_input())
+
+    assert result.response.speech["plain"]["speech"] == "done"
+    assert [tool.name for tool in get_log(hass).llm_api.tools] == ["test_tool"]
+    assert len(first.calls) == 1
+    assert second.calls == []
+    assert "duplicate tools were removed" in caplog.text
 
 
 @pytest.mark.asyncio

@@ -14,7 +14,7 @@ from homeassistant.exceptions import TemplateError, HomeAssistantError, Unauthor
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from custom_components.llama_conversation.utils import MalformedToolCallException, PreparedLLMAPI, prompt_as_literal, strip_thinking_blocks, tool_result_data
+from custom_components.llama_conversation.utils import MalformedToolCallException, PreparedLLMAPI, prompt_as_literal, strip_thinking_blocks, strip_tool_name_prefixes, tool_result_data
 
 from .entity import LocalLLMEntity, LocalLLMClient, LocalLLMConfigEntry
 from .const import (
@@ -22,6 +22,8 @@ from .const import (
     CONF_CONTEXT_LENGTH,
     CONF_MAX_TOKENS,
     CONF_MAX_TOOL_CALL_ITERATIONS,
+    CONF_DISABLE_TOOL_NAME_PREFIXES,
+    DEFAULT_DISABLE_TOOL_NAME_PREFIXES,
     CONF_PROMPT,
     CONF_THINKING_PREFIX,
     CONF_THINKING_SUFFIX,
@@ -130,6 +132,8 @@ class LocalLLMAgent(ConversationEntity, AbstractConversationAgent, LocalLLMEntit
         if api_id:
             try:
                 llm_api, unauthorized_apis = await self._async_get_authorized_llm_api(api_id, llm_context)
+                if llm_api and options.get(CONF_DISABLE_TOOL_NAME_PREFIXES, DEFAULT_DISABLE_TOOL_NAME_PREFIXES):
+                    llm_api = strip_tool_name_prefixes(llm_api)
             except HomeAssistantError as err:
                 _LOGGER.error("Error getting LLM API %s: %s", api_id, err)
                 return self._error_result(user_input, chat_log, intent.IntentResponseErrorCode.UNKNOWN, f"Error preparing LLM API: {err}")

@@ -90,6 +90,7 @@
                     "data": {
                         "max_new_tokens": "Maksymalna liczba token\u00f3w w odpowiedzi",
                         "llm_hass_api": "Wybrane API LLM",
+                        "disable_tool_name_prefixes": "Wy\u0142\u0105cz prefiksy nazw narz\u0119dzi",
                         "prompt": "Prompt systemowy",
                         "request_timeout": "Limit czasu \u017c\u0105dania zdalnego (sekundy)",
                         "enable_streaming": "W\u0142\u0105cz strumieniowanie",
@@ -162,6 +163,7 @@
                     "data": {
                         "max_new_tokens": "Maksymalna liczba token\u00f3w w odpowiedzi",
                         "llm_hass_api": "Wybrane API LLM",
+                        "disable_tool_name_prefixes": "Wy\u0142\u0105cz prefiksy nazw narz\u0119dzi",
                         "prompt": "Prompt systemowy",
                         "request_timeout": "Limit czasu \u017c\u0105dania zdalnego (sekundy)",
                         "enable_streaming": "W\u0142\u0105cz strumieniowanie",

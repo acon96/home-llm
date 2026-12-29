@@ -75,6 +75,7 @@ from .const import (
     CONF_TOOL_CALL_PREFIX,
     CONF_TOOL_CALL_SUFFIX,
     CONF_ENABLE_LEGACY_TOOL_CALLING,
+    CONF_DISABLE_TOOL_NAME_PREFIXES,
     CONF_TOOL_RESPONSE_AS_STRING,
     CONF_LLAMACPP_ENABLE_FLASH_ATTENTION,
     CONF_EXTRA_ATTRIBUTES_TO_EXPOSE,
@@ -113,6 +114,7 @@ from .const import (
     DEFAULT_PROMPT,
     DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_ENABLE_STREAMING,
+    DEFAULT_DISABLE_TOOL_NAME_PREFIXES,
     DEFAULT_BACKEND_TYPE,
     DEFAULT_DOWNLOADED_MODEL_QUANTIZATION,
     DEFAULT_LLAMACPP_ENABLE_FLASH_ATTENTION,
@@ -736,6 +738,11 @@ def local_llama_config_option_schema(
                 default=None,
             ): SelectSelector(SelectSelectorConfig(options=apis, multiple=True)),
             vol.Required(
+                CONF_DISABLE_TOOL_NAME_PREFIXES,
+                description={"suggested_value": options.get(CONF_DISABLE_TOOL_NAME_PREFIXES, DEFAULT_DISABLE_TOOL_NAME_PREFIXES)},
+                default=options.get(CONF_DISABLE_TOOL_NAME_PREFIXES, DEFAULT_DISABLE_TOOL_NAME_PREFIXES),
+            ): BooleanSelector(BooleanSelectorConfig()),
+            vol.Required(
                 CONF_MAX_TOOL_CALL_ITERATIONS,
                 description={"suggested_value": options.get(CONF_MAX_TOOL_CALL_ITERATIONS)},
                 default=DEFAULT_MAX_TOOL_CALL_ITERATIONS,
@@ -974,6 +981,7 @@ def local_llama_config_option_schema(
     global_order = [
         # general
         CONF_LLM_HASS_API,
+        CONF_DISABLE_TOOL_NAME_PREFIXES,
         CONF_PROMPT,
         CONF_AI_TASK_EXTRACTION_METHOD,
         CONF_AI_TASK_RETRIES,
