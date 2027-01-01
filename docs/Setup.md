@@ -32,7 +32,7 @@ Welcome to the Quickstart guide for setting up Home-LLM. The component has MANY 
 - Knowledge of how to use a command line on Linux, MacOS, or Windows Subsystem for Linux
 - A supported version of Home Assistant; `2023.10.0` or newer
 - SSH or Samba access to your Home Assistant instance
-- [HACs](https://hacs.xyz/docs/setup/download/) is installed
+- [HACs](https://www.hacs.xyz/docs/use/download/download/) is installed
 
 ## Install the Home Assistant Component with HACs
 The following link will open your Home Assistant installation and download the integration:  
